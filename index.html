@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Моя музыка: сетка 5×5</title>
+<style>
+:root{--bg:#141518;--cell:#343b45;--bar:#1e2127;--tx:#eceff4;--mute:#8d96a5;--ac:#8aa4ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:16px}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;margin-bottom:14px}
+#title{background:transparent;border:0;border-bottom:2px solid transparent;color:var(--tx);font:700 28px/1.2 inherit;text-align:center;width:100%;max-width:520px}
+#title:focus{outline:0;border-color:var(--ac)}
+button,select{background:var(--bar);color:var(--tx);border:1px solid #3b424d;border-radius:6px;padding:9px 14px;font:inherit;cursor:pointer}
+button.main{background:var(--ac);color:#10131c;border-color:var(--ac);font-weight:600}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+#grid{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.c{background:var(--bar);display:flex;flex-direction:column;min-width:0}
+.art{position:relative;aspect-ratio:1;background:var(--cell);border:0;border-radius:0;padding:0;color:var(--mute);width:100%;overflow:hidden;display:grid;place-items:center;font-size:13px}
+.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cap{position:absolute;left:0;right:0;bottom:0;padding:14px 5px 4px;background:linear-gradient(transparent,rgba(0,0,0,.85));font-size:11px;line-height:1.2;text-align:left;color:#fff}
+.cap b{display:block;font-weight:600}
+.lb{padding:6px 4px;text-align:center;font-weight:600;font-size:12px;min-height:38px;display:grid;place-items:center}
+@media(max-width:640px){#grid{grid-template-columns:repeat(3,1fr)}.lb{font-size:11px}}
+#m{position:fixed;inset:0;background:rgba(8,9,12,.8);display:none;align-items:flex-start;justify-content:center;padding:4vh 10px;z-index:5}
+#m.on{display:flex}
+.box{background:#1b1e24;border:1px solid #3b424d;border-radius:10px;width:100%;max-width:520px;max-height:90vh;display:flex;flex-direction:column;padding:14px}
+.box h2{margin:0 0 10px;font-size:17px}
+.tabs{display:flex;gap:6px;margin:8px 0}
+.tabs button.on{border-color:var(--ac);color:var(--ac)}
+#q{width:100%;padding:11px;background:var(--bg);border:1px solid #3b424d;border-radius:6px;color:var(--tx);font:inherit}
+#res{overflow:auto;margin:10px 0;flex:1}
+.r{display:flex;gap:10px;align-items:center;padding:6px;border-radius:6px;cursor:pointer;width:100%;text-align:left;background:none;border:0}
+.r:hover,.r:focus-visible{background:var(--bar)}
+.r img,.r i{width:48px;height:48px;object-fit:cover;background:var(--cell);flex:none}
+.r small{color:var(--mute);display:block}
+.note{color:var(--mute);padding:8px}
+.row{display:flex;gap:8px;justify-content:space-between}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <input id="title" value="Обо мне: музыка" aria-label="Заголовок сетки">
+    <select id="src" aria-label="Источник поиска"><option value="spotify">Поиск: Spotify</option><option value="itunes">Поиск: iTunes (без входа)</option></select>
+    <button class="main" id="png">Сохранить PNG</button>
+    <button id="reset">Очистить всё</button>
+  </header>
+  <div id="grid"></div>
+</div>
+
+<div id="m" role="dialog" aria-modal="true">
+  <div class="box">
+    <h2 id="mt"></h2>
+    <input id="q" placeholder="Начни вводить название…" autocomplete="off">
+    <div class="tabs" id="tabs"></div>
+    <div id="res"></div>
+    <div class="row"><button id="clr">Убрать из ячейки</button><button id="cls">Закрыть</button></div>
+  </div>
+</div>
+
+<script>
+// ===== НАСТРОЙКА =====
+// Client ID из https://developer.spotify.com/dashboard (создай приложение, Redirect URI = адрес этой страницы).
+// Если оставить пустым, работает только поиск через iTunes.
+const SPOTIFY_CLIENT_ID = '28e2a6df133841aa93c42dd7224e7588';
+// =====================
+
+const CELLS = [
+  ['Любимый альбом','album'],['Любимый трек','track'],['Любимая группа','artist'],['Самое заслушанное','track'],['Первый альбом, который полюбил','album'],
+  ['Сейчас на повторе','track'],['Изменил мою жизнь','album'],['Лекарство от плохого дня','track'],['Переоценённый','album'],['Недооценённый','album'],
+  ['Все любят, а я не понимаю','track'],['Мне нравится, а все хейтят','track'],['Лучшее для учёбы и работы','album'],['Лучшее для спорта','track'],['Лучший саундтрек','album'],
+  ['Лучший вокал','artist'],['Лучший текст','track'],['Ностальгия из детства','track'],['Лучшая обложка','album'],['Лучший дебют','album'],
+  ['Не мой жанр, но зашло','track'],['Лучшее в дорогу','track'],['Под это грустно','track'],['Надо дать послушать всем','album'],['Повод поделиться','track']
+];
+const TYPES = {album:'Альбом',track:'Трек',artist:'Исполнитель'};
+const $ = id => document.getElementById(id);
+const REDIRECT = location.origin + location.pathname;
+let state = {title:'Обо мне: музыка', src:SPOTIFY_CLIENT_ID?'spotify':'itunes', cells:Array(25).fill(null)};
+try{ Object.assign(state, JSON.parse(localStorage.getItem('grid25')||'{}')); }catch(e){}
+if(!SPOTIFY_CLIENT_ID) state.src='itunes';
+const persist = () => { try{ localStorage.setItem('grid25', JSON.stringify(state)); }catch(e){} };
+
+// ---------- Spotify PKCE ----------
+const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+async function spLogin(){
+  const v = b64(crypto.getRandomValues(new Uint8Array(48)));
+  const ch = b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)));
+  localStorage.setItem('sp_verifier', v);
+  location.href = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({client_id:SPOTIFY_CLIENT_ID,response_type:'code',redirect_uri:REDIRECT,code_challenge_method:'S256',code_challenge:ch});
+}
+async function spCallback(){
+  const code = new URLSearchParams(location.search).get('code');
+  if(!code) return;
+  try{
+    const r = await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({client_id:SPOTIFY_CLIENT_ID,grant_type:'authorization_code',code,redirect_uri:REDIRECT,code_verifier:localStorage.getItem('sp_verifier')||''})});
+    const j = await r.json();
+    if(j.access_token) localStorage.setItem('sp_token', JSON.stringify({t:j.access_token,e:Date.now()+j.expires_in*1000-60000}));
+  }catch(e){}
+  history.replaceState({},'',REDIRECT);
+}
+function spToken(){
+  try{ const o = JSON.parse(localStorage.getItem('sp_token')); return o && o.e>Date.now() ? o.t : null; }catch(e){ return null; }
+}
+async function spSearch(q,type){
+  const tok = spToken(); if(!tok) throw {login:true};
+  for(const limit of [10,5]){
+    const r = await fetch('https://api.spotify.com/v1/search?'+new URLSearchParams({q,type,limit}),{headers:{Authorization:'Bearer '+tok}});
+    if(r.status===401) throw {login:true};
+    if(r.status===400 && limit===10) continue;
+    if(!r.ok) throw {msg:'Spotify вернул ошибку '+r.status+(r.status===403?'. Твой аккаунт нужно добавить в User Management приложения.':'')};
+    const j = await r.json();
+    const list = j[type+'s'].items.filter(Boolean);
+    const img = a => a && a.length ? (a[1]||a[0]).url : '';
+    return list.map(x => type==='album' ? {t:x.name,s:x.artists.map(a=>a.name).join(', '),img:img(x.images)}
+      : type==='track' ? {t:x.name,s:x.artists.map(a=>a.name).join(', '),img:img(x.album.images)}
+      : {t:x.name,s:'',img:img(x.images)});
+  }
+}
+
+// ---------- iTunes (без ключей) ----------
+async function itSearch(q,type){
+  const ent = type==='track'?'song':'album';
+  const p = {term:q,media:'music',entity:ent,limit:25}; if(type==='artist') p.attribute='artistTerm';
+  const j = await (await fetch('https://itunes.apple.com/search?'+new URLSearchParams(p))).json();
+  const big = u => (u||'').replace('100x100','400x400');
+  if(type==='artist'){
+    const seen = new Set(), out = [];
+    for(const x of j.results){ if(seen.has(x.artistName)) continue; seen.add(x.artistName); out.push({t:x.artistName,s:'',img:big(x.artworkUrl100)}); }
+    return out.slice(0,10);
+  }
+  return j.results.slice(0,10).map(x => ({t:ent==='song'?x.trackName:x.collectionName,s:x.artistName,img:big(x.artworkUrl100)}));
+}
+
+// ---------- UI ----------
+function render(){
+  $('title').value = state.title; $('src').value = state.src;
+  const g = $('grid'); g.textContent='';
+  CELLS.forEach(([label],i)=>{
+    const c = document.createElement('div'); c.className='c';
+    const b = document.createElement('button'); b.className='art'; b.setAttribute('aria-label',label);
+    const it = state.cells[i];
+    if(it){
+      if(it.img){ const im = document.createElement('img'); im.src=it.img; im.alt=''; b.append(im); }
+      const cap = document.createElement('div'); cap.className='cap';
+      const t = document.createElement('b'); t.textContent=it.t; cap.append(t);
+      if(it.s) cap.append(document.createTextNode(it.s));
+      b.append(cap);
+    } else b.textContent='Добавить';
+    b.onclick = () => openM(i);
+    const l = document.createElement('div'); l.className='lb'; l.textContent=label;
+    c.append(b,l); g.append(c);
+  });
+}
+
+let cur=0, curType='album', timer;
+function openM(i){
+  cur=i; curType=CELLS[i][1];
+  $('mt').textContent = CELLS[i][0];
+  $('q').value=''; $('res').textContent='';
+  drawTabs(); $('m').classList.add('on'); $('q').focus();
+  if(state.src==='spotify' && !spToken()) needLogin();
+}
+function drawTabs(){
+  const t = $('tabs'); t.textContent='';
+  for(const k in TYPES){
+    const b = document.createElement('button'); b.textContent=TYPES[k]; if(k===curType) b.className='on';
+    b.onclick = () => { curType=k; drawTabs(); run(); }; t.append(b);
+  }
+}
+function note(txt){ const d=document.createElement('div'); d.className='note'; d.textContent=txt; return d; }
+function needLogin(){
+  const r=$('res'); r.textContent='';
+  r.append(note('Для поиска по Spotify нужно войти в аккаунт.'));
+  const b=document.createElement('button'); b.className='main'; b.textContent='Войти через Spotify'; b.onclick=spLogin; r.append(b);
+}
+async function run(){
+  const q = $('q').value.trim(); const r = $('res');
+  if(q.length<2){ r.textContent=''; return; }
+  r.textContent=''; r.append(note('Ищу…'));
+  try{
+    const list = await (state.src==='spotify' ? spSearch(q,curType) : itSearch(q,curType));
+    r.textContent='';
+    if(!list.length) return r.append(note('Ничего не найдено. Попробуй другое название.'));
+    list.forEach(it=>{
+      const b=document.createElement('button'); b.className='r';
+      const im = it.img ? Object.assign(document.createElement('img'),{src:it.img,alt:''}) : document.createElement('i');
+      const d=document.createElement('div'); d.textContent=it.t;
+      if(it.s){ const s=document.createElement('small'); s.textContent=it.s; d.append(s); }
+      b.append(im,d);
+      b.onclick=()=>{ state.cells[cur]=it; persist(); render(); $('m').classList.remove('on'); };
+      r.append(b);
+    });
+  }catch(e){ if(e.login) needLogin(); else { r.textContent=''; r.append(note(e.msg||'Не удалось выполнить поиск. Проверь интернет.')); } }
+}
+$('q').oninput = () => { clearTimeout(timer); timer=setTimeout(run,350); };
+$('cls').onclick = () => $('m').classList.remove('on');
+$('m').onclick = e => { if(e.target===$('m')) $('m').classList.remove('on'); };
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') $('m').classList.remove('on'); });
+$('clr').onclick = () => { state.cells[cur]=null; persist(); render(); $('m').classList.remove('on'); };
+$('title').oninput = e => { state.title=e.target.value; persist(); };
+$('src').onchange = e => {
+  if(e.target.value==='spotify' && !SPOTIFY_CLIENT_ID){ alert('Не задан SPOTIFY_CLIENT_ID в index.html, пока доступен только iTunes.'); e.target.value='itunes'; return; }
+  state.src=e.target.value; persist();
+};
+$('reset').onclick = () => { if(confirm('Очистить все 25 ячеек?')){ state.cells=Array(25).fill(null); persist(); render(); } };
+
+// ---------- PNG ----------
+const loadImg = url => new Promise(res => { if(!url) return res(null); const im=new Image(); im.crossOrigin='anonymous'; im.onload=()=>res(im); im.onerror=()=>res(null); im.src=url; });
+function wrap(ctx,text,maxW,maxLines){
+  const words=text.split(/\s+/), lines=[]; let line='';
+  for(const w of words){ const t=line?line+' '+w:w; if(ctx.measureText(t).width>maxW && line){ lines.push(line); line=w; } else line=t; }
+  if(line) lines.push(line);
+  if(lines.length>maxLines){ lines.length=maxLines; let l=lines[maxLines-1]; while(l.length>1 && ctx.measureText(l+'…').width>maxW) l=l.slice(0,-1); lines[maxLines-1]=l+'…'; }
+  return lines;
+}
+async function savePng(){
+  const btn=$('png'); btn.disabled=true; btn.textContent='Собираю…';
+  const C=260, L=46, G=6, H=96, W=5*C+6*G, T=H+5*(C+L)+6*G;
+  const cv=document.createElement('canvas'); cv.width=W; cv.height=T; const x=cv.getContext('2d');
+  x.fillStyle='#141518'; x.fillRect(0,0,W,T);
+  x.fillStyle='#eceff4'; x.font='700 42px system-ui,sans-serif'; x.textAlign='center'; x.textBaseline='middle';
+  x.fillText(state.title||'',W/2,H/2+4,W-40);
+  const imgs = await Promise.all(state.cells.map(c=>loadImg(c&&c.img)));
+  CELLS.forEach(([label],i)=>{
+    const cx=G+(i%5)*(C+G), cy=H+G+Math.floor(i/5)*(C+L+G), it=state.cells[i];
+    x.fillStyle='#343b45'; x.fillRect(cx,cy,C,C);
+    x.fillStyle='#1e2127'; x.fillRect(cx,cy+C,C,L);
+    if(imgs[i]) x.drawImage(imgs[i],cx,cy,C,C);
+    else if(it){ x.fillStyle='#8d96a5'; x.font='600 18px system-ui,sans-serif'; x.textAlign='center'; x.fillText(it.t,cx+C/2,cy+C/2,C-20); }
+    if(it){
+      const g=x.createLinearGradient(0,cy+C-70,0,cy+C); g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,0,.88)');
+      x.fillStyle=g; x.fillRect(cx,cy+C-70,C,70);
+      x.textAlign='left'; x.textBaseline='alphabetic'; x.fillStyle='#fff'; x.font='600 15px system-ui,sans-serif';
+      const tl=wrap(x,it.t,C-14,1); x.fillText(tl[0],cx+7,cy+C-(it.s?24:10));
+      if(it.s){ x.font='13px system-ui,sans-serif'; x.fillStyle='#cfd5df'; x.fillText(wrap(x,it.s,C-14,1)[0],cx+7,cy+C-8); }
+    }
+    x.textAlign='center'; x.textBaseline='middle'; x.fillStyle='#eceff4'; x.font='600 15px system-ui,sans-serif';
+    const ll=wrap(x,label,C-16,2);
+    ll.forEach((s,k)=>x.fillText(s,cx+C/2,cy+C+L/2+(k-(ll.length-1)/2)*17));
+  });
+  cv.toBlob(b=>{
+    const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='my-music-grid.png'; a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+    btn.disabled=false; btn.textContent='Сохранить PNG';
+  },'image/png');
+}
+$('png').onclick = savePng;
+
+spCallback().then(render);
+</script>
+</body>
+</html>
