@@ -43,7 +43,11 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <header>
     <input id="title" value="Обо мне: музыка" aria-label="Заголовок сетки">
-    <select id="src" aria-label="Источник поиска"><option value="spotify">Поиск: Spotify</option><option value="itunes">Поиск: iTunes (без входа)</option></select>
+    <select id="src" aria-label="Источник поиска">
+      <option value="deezer">Поиск: Deezer (без входа)</option>
+      <option value="spotify">Поиск: Spotify (нужен доступ)</option>
+      <option value="itunes">Поиск: iTunes (без входа)</option>
+    </select>
     <button class="main" id="png">Сохранить PNG</button>
     <button id="reset">Очистить всё</button>
   </header>
@@ -62,8 +66,6 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 
 <script>
 // ===== НАСТРОЙКА =====
-// Client ID из https://developer.spotify.com/dashboard (создай приложение, Redirect URI = адрес этой страницы).
-// Если оставить пустым, работает только поиск через iTunes.
 const SPOTIFY_CLIENT_ID = '28e2a6df133841aa93c42dd7224e7588';
 // =====================
 
@@ -77,9 +79,8 @@ const CELLS = [
 const TYPES = {album:'Альбом',track:'Трек',artist:'Исполнитель'};
 const $ = id => document.getElementById(id);
 const REDIRECT = location.origin + location.pathname;
-let state = {title:'Обо мне: музыка', src:SPOTIFY_CLIENT_ID?'spotify':'itunes', cells:Array(25).fill(null)};
+let state = {title:'Обо мне: музыка', src:'deezer', cells:Array(25).fill(null)};
 try{ Object.assign(state, JSON.parse(localStorage.getItem('grid25')||'{}')); }catch(e){}
-if(!SPOTIFY_CLIENT_ID) state.src='itunes';
 const persist = () => { try{ localStorage.setItem('grid25', JSON.stringify(state)); }catch(e){} };
 
 // ---------- Spotify PKCE ----------
@@ -97,7 +98,10 @@ async function spCallback(){
     const r = await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
       body:new URLSearchParams({client_id:SPOTIFY_CLIENT_ID,grant_type:'authorization_code',code,redirect_uri:REDIRECT,code_verifier:localStorage.getItem('sp_verifier')||''})});
     const j = await r.json();
-    if(j.access_token) localStorage.setItem('sp_token', JSON.stringify({t:j.access_token,e:Date.now()+j.expires_in*1000-60000}));
+    if(j.access_token){
+      localStorage.setItem('sp_token', JSON.stringify({t:j.access_token,e:Date.now()+j.expires_in*1000-60000}));
+      state.src = 'spotify'; persist();
+    }
   }catch(e){}
   history.replaceState({},'',REDIRECT);
 }
@@ -118,6 +122,28 @@ async function spSearch(q,type){
       : type==='track' ? {t:x.name,s:x.artists.map(a=>a.name).join(', '),img:img(x.album.images)}
       : {t:x.name,s:'',img:img(x.images)});
   }
+}
+
+// ---------- Deezer (JSONP без ключей и входа) ----------
+function dzSearch(q,type){
+  return new Promise((resolve,reject)=>{
+    const cb = 'dz_cb_' + Math.random().toString(36).slice(2);
+    const sc = document.createElement('script');
+    const cleanup = () => { delete window[cb]; sc.remove(); };
+    const timer = setTimeout(()=>{ cleanup(); reject({msg:'Deezer не ответил. Проверь интернет или выбери другой источник.'}); }, 8000);
+    window[cb] = j => {
+      clearTimeout(timer); cleanup();
+      if(!j || !j.data) return resolve([]);
+      resolve(j.data.slice(0,10).map(x =>
+        type==='album' ? {t:x.title, s:x.artist?.name||'', img:x.cover_big||x.cover_medium||''} :
+        type==='track' ? {t:x.title, s:x.artist?.name||'', img:x.album?.cover_big||x.album?.cover_medium||''} :
+        {t:x.name, s:'', img:x.picture_big||x.picture_medium||''}
+      ));
+    };
+    sc.onerror = () => { clearTimeout(timer); cleanup(); reject({msg:'Не удалось подключиться к Deezer.'}); };
+    sc.src = `https://api.deezer.com/search/${type}?` + new URLSearchParams({q, limit:10, output:'jsonp', callback:cb});
+    document.body.append(sc);
+  });
 }
 
 // ---------- iTunes (без ключей) ----------
@@ -173,7 +199,7 @@ function drawTabs(){
 function note(txt){ const d=document.createElement('div'); d.className='note'; d.textContent=txt; return d; }
 function needLogin(){
   const r=$('res'); r.textContent='';
-  r.append(note('Для поиска по Spotify нужно войти в аккаунт.'));
+  r.append(note('Для поиска по Spotify нужно войти в аккаунт (почта должна быть добавлена автором в белый список).'));
   const b=document.createElement('button'); b.className='main'; b.textContent='Войти через Spotify'; b.onclick=spLogin; r.append(b);
 }
 async function run(){
@@ -181,7 +207,7 @@ async function run(){
   if(q.length<2){ r.textContent=''; return; }
   r.textContent=''; r.append(note('Ищу…'));
   try{
-    const list = await (state.src==='spotify' ? spSearch(q,curType) : itSearch(q,curType));
+    const list = await (state.src==='spotify' ? spSearch(q,curType) : state.src==='deezer' ? dzSearch(q,curType) : itSearch(q,curType));
     r.textContent='';
     if(!list.length) return r.append(note('Ничего не найдено. Попробуй другое название.'));
     list.forEach(it=>{
@@ -202,7 +228,7 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape') $('m').classList.r
 $('clr').onclick = () => { state.cells[cur]=null; persist(); render(); $('m').classList.remove('on'); };
 $('title').oninput = e => { state.title=e.target.value; persist(); };
 $('src').onchange = e => {
-  if(e.target.value==='spotify' && !SPOTIFY_CLIENT_ID){ alert('Не задан SPOTIFY_CLIENT_ID в index.html, пока доступен только iTunes.'); e.target.value='itunes'; return; }
+  if(e.target.value==='spotify' && !SPOTIFY_CLIENT_ID){ alert('Не задан SPOTIFY_CLIENT_ID в index.html.'); e.target.value='deezer'; return; }
   state.src=e.target.value; persist();
 };
 $('reset').onclick = () => { if(confirm('Очистить все 25 ячеек?')){ state.cells=Array(25).fill(null); persist(); render(); } };
