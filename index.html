@@ -27,16 +27,26 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 #m.on{display:flex}
 .box{background:#1b1e24;border:1px solid #3b424d;border-radius:10px;width:100%;max-width:520px;max-height:90vh;display:flex;flex-direction:column;padding:14px}
 .box h2{margin:0 0 10px;font-size:17px}
-.tabs{display:flex;gap:6px;margin:8px 0}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .tabs button.on{border-color:var(--ac);color:var(--ac)}
-#q{width:100%;padding:11px;background:var(--bg);border:1px solid #3b424d;border-radius:6px;color:var(--tx);font:inherit}
-#res{overflow:auto;margin:10px 0;flex:1}
-.r{display:flex;gap:10px;align-items:center;padding:6px;border-radius:6px;cursor:pointer;width:100%;text-align:left;background:none;border:0}
+.inp{width:100%;padding:11px;background:var(--bg);border:1px solid #3b424d;border-radius:6px;color:var(--tx);font:inherit}
+#res{overflow-y:auto;margin:10px 0;flex:1;min-height:120px}
+.r{display:flex;gap:10px;align-items:center;padding:6px;border-radius:6px;cursor:pointer;width:100%;text-align:left;background:none;border:0;color:var(--tx)}
 .r:hover,.r:focus-visible{background:var(--bar)}
 .r img,.r i{width:48px;height:48px;object-fit:cover;background:var(--cell);flex:none}
 .r small{color:var(--mute);display:block}
-.note{color:var(--mute);padding:8px}
+.note{color:var(--mute);padding:8px;text-align:center}
+.errbox{background:#232730;border:1px solid #3b424d;border-radius:8px;padding:12px;margin:6px 0;line-height:1.45;font-size:14px}
+.errbox b{color:var(--tx);display:block;margin-bottom:4px}
+.errbox .act{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.more{width:100%;margin-top:6px;padding:8px;font-size:13px;color:var(--mute)}
 .row{display:flex;gap:8px;justify-content:space-between}
+#custom{display:none;flex-direction:column;gap:8px;margin:10px 0;overflow:auto}
+#custom.on{display:flex}
+.cprev{display:flex;gap:10px;align-items:center}
+.cprev img{width:64px;height:64px;object-fit:cover;background:var(--cell);border-radius:6px;flex:none}
+.filelbl{display:inline-block;background:var(--bar);border:1px dashed #4b5463;border-radius:6px;padding:9px 12px;text-align:center;cursor:pointer;font-size:14px}
+.filelbl:hover{border-color:var(--ac)}
 </style>
 </head>
 <body>
@@ -44,7 +54,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
   <header>
     <input id="title" value="Обо мне: музыка" aria-label="Заголовок сетки">
     <select id="src" aria-label="Источник поиска">
-      <option value="deezer">Поиск: Deezer (без входа)</option>
+      <option value="deezer" selected>Поиск: Deezer (без входа)</option>
       <option value="spotify">Поиск: Spotify (нужен доступ)</option>
       <option value="itunes">Поиск: iTunes (без входа)</option>
     </select>
@@ -57,9 +67,23 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div id="m" role="dialog" aria-modal="true">
   <div class="box">
     <h2 id="mt"></h2>
-    <input id="q" placeholder="Начни вводить название…" autocomplete="off">
     <div class="tabs" id="tabs"></div>
+    <input id="q" class="inp" placeholder="Начни вводить название…" autocomplete="off">
     <div id="res"></div>
+    <div id="custom">
+      <input id="ct" class="inp" placeholder="Название трека, альбома или группы *" autocomplete="off">
+      <input id="cs" class="inp" placeholder="Исполнитель (необязательно)" autocomplete="off">
+      <input id="curl" class="inp" placeholder="Прямая ссылка на картинку (https://...)" autocomplete="off">
+      <label class="filelbl">
+        Или выбери картинку с устройства…
+        <input id="cfile" type="file" accept="image/*" hidden>
+      </label>
+      <div class="cprev">
+        <img id="cimg" alt="" style="display:none">
+        <span id="cnote" class="note" style="padding:0;text-align:left">Превью обложки появится здесь</span>
+      </div>
+      <button class="main" id="csave">Добавить в ячейку</button>
+    </div>
     <div class="row"><button id="clr">Убрать из ячейки</button><button id="cls">Закрыть</button></div>
   </div>
 </div>
@@ -76,16 +100,28 @@ const CELLS = [
   ['Лучший вокал','artist'],['Лучший текст','track'],['Ностальгия из детства','track'],['Лучшая обложка','album'],['Лучший дебют','album'],
   ['Не мой жанр, но зашло','track'],['Лучшее в дорогу','track'],['Под это грустно','track'],['Надо дать послушать всем','album'],['Повод поделиться','track']
 ];
-const TYPES = {album:'Альбом',track:'Трек',artist:'Исполнитель'};
+const TYPES = {album:'Альбом',track:'Трек',artist:'Исполнитель',custom:'Своя обложка'};
+const PAGE_SIZE = 15;
 const $ = id => document.getElementById(id);
 const REDIRECT = location.origin + location.pathname;
+
 let state = {title:'Обо мне: музыка', src:'deezer', cells:Array(25).fill(null)};
-try{ Object.assign(state, JSON.parse(localStorage.getItem('grid25')||'{}')); }catch(e){}
-const persist = () => { try{ localStorage.setItem('grid25', JSON.stringify(state)); }catch(e){} };
+try{
+  const saved = JSON.parse(localStorage.getItem('grid25')||'{}');
+  if(saved.title) state.title = saved.title;
+  if(Array.isArray(saved.cells) && saved.cells.length===25) state.cells = saved.cells;
+}catch(e){}
+state.src = 'deezer';
+
+const persist = () => {
+  try{ localStorage.setItem('grid25', JSON.stringify({title:state.title, cells:state.cells})); }
+  catch(e){ alert('Память браузера заполнена — попробуй картинку меньшего размера.'); }
+};
 
 // ---------- Spotify PKCE ----------
 const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 async function spLogin(){
+  localStorage.removeItem('sp_token');
   const v = b64(crypto.getRandomValues(new Uint8Array(48)));
   const ch = b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)));
   localStorage.setItem('sp_verifier', v);
@@ -100,7 +136,7 @@ async function spCallback(){
     const j = await r.json();
     if(j.access_token){
       localStorage.setItem('sp_token', JSON.stringify({t:j.access_token,e:Date.now()+j.expires_in*1000-60000}));
-      state.src = 'spotify'; persist();
+      state.src = 'spotify';
     }
   }catch(e){}
   history.replaceState({},'',REDIRECT);
@@ -108,24 +144,24 @@ async function spCallback(){
 function spToken(){
   try{ const o = JSON.parse(localStorage.getItem('sp_token')); return o && o.e>Date.now() ? o.t : null; }catch(e){ return null; }
 }
-async function spSearch(q,type){
+async function spSearch(q, type, offset){
   const tok = spToken(); if(!tok) throw {login:true};
-  for(const limit of [10,5]){
-    const r = await fetch('https://api.spotify.com/v1/search?'+new URLSearchParams({q,type,limit}),{headers:{Authorization:'Bearer '+tok}});
-    if(r.status===401) throw {login:true};
-    if(r.status===400 && limit===10) continue;
-    if(!r.ok) throw {msg:'Spotify вернул ошибку '+r.status+(r.status===403?'. Твой аккаунт нужно добавить в User Management приложения.':'')};
-    const j = await r.json();
-    const list = j[type+'s'].items.filter(Boolean);
-    const img = a => a && a.length ? (a[1]||a[0]).url : '';
-    return list.map(x => type==='album' ? {t:x.name,s:x.artists.map(a=>a.name).join(', '),img:img(x.images)}
-      : type==='track' ? {t:x.name,s:x.artists.map(a=>a.name).join(', '),img:img(x.album.images)}
-      : {t:x.name,s:'',img:img(x.images)});
-  }
+  const r = await fetch('https://api.spotify.com/v1/search?'+new URLSearchParams({q, type, limit:PAGE_SIZE, offset}),{headers:{Authorization:'Bearer '+tok}});
+  if(r.status===401) throw {login:true};
+  if(r.status===403) throw {code403:true};
+  if(!r.ok) throw {msg:'Spotify вернул ошибку '+r.status};
+  const j = await r.json();
+  const block = j[type+'s'];
+  const list = block.items.filter(Boolean);
+  const img = a => a && a.length ? (a[1]||a[0]).url : '';
+  const items = list.map(x => type==='album' ? {t:x.name,s:x.artists.map(a=>a.name).join(', '),img:img(x.images)}
+    : type==='track' ? {t:x.name,s:x.artists.map(a=>a.name).join(', '),img:img(x.album.images)}
+    : {t:x.name,s:'',img:img(x.images)});
+  return {items, hasMore: Boolean(block.next)};
 }
 
-// ---------- Deezer (JSONP без ключей и входа) ----------
-function dzSearch(q,type){
+// ---------- Deezer (JSONP + пагинация) ----------
+function dzSearch(q, type, offset){
   return new Promise((resolve,reject)=>{
     const cb = 'dz_cb_' + Math.random().toString(36).slice(2);
     const sc = document.createElement('script');
@@ -133,31 +169,36 @@ function dzSearch(q,type){
     const timer = setTimeout(()=>{ cleanup(); reject({msg:'Deezer не ответил. Проверь интернет или выбери другой источник.'}); }, 8000);
     window[cb] = j => {
       clearTimeout(timer); cleanup();
-      if(!j || !j.data) return resolve([]);
-      resolve(j.data.slice(0,10).map(x =>
+      if(!j || !j.data) return resolve({items:[], hasMore:false});
+      const items = j.data.map(x =>
         type==='album' ? {t:x.title, s:x.artist?.name||'', img:x.cover_big||x.cover_medium||''} :
         type==='track' ? {t:x.title, s:x.artist?.name||'', img:x.album?.cover_big||x.album?.cover_medium||''} :
         {t:x.name, s:'', img:x.picture_big||x.picture_medium||''}
-      ));
+      );
+      resolve({items, hasMore: Boolean(j.next) && items.length > 0});
     };
     sc.onerror = () => { clearTimeout(timer); cleanup(); reject({msg:'Не удалось подключиться к Deezer.'}); };
-    sc.src = `https://api.deezer.com/search/${type}?` + new URLSearchParams({q, limit:10, output:'jsonp', callback:cb});
+    sc.src = `https://api.deezer.com/search/${type}?` + new URLSearchParams({q, limit:PAGE_SIZE, index:offset, output:'jsonp', callback:cb});
     document.body.append(sc);
   });
 }
 
-// ---------- iTunes (без ключей) ----------
-async function itSearch(q,type){
+// ---------- iTunes (с догрузкой по смещению) ----------
+async function itSearch(q, type, offset){
   const ent = type==='track'?'song':'album';
-  const p = {term:q,media:'music',entity:ent,limit:25}; if(type==='artist') p.attribute='artistTerm';
+  const fetchLimit = type==='artist' ? Math.min(200, (offset + PAGE_SIZE) * 3) : offset + PAGE_SIZE;
+  const p = {term:q, media:'music', entity:ent, limit:fetchLimit};
+  if(type==='artist') p.attribute='artistTerm';
   const j = await (await fetch('https://itunes.apple.com/search?'+new URLSearchParams(p))).json();
   const big = u => (u||'').replace('100x100','400x400');
   if(type==='artist'){
     const seen = new Set(), out = [];
     for(const x of j.results){ if(seen.has(x.artistName)) continue; seen.add(x.artistName); out.push({t:x.artistName,s:'',img:big(x.artworkUrl100)}); }
-    return out.slice(0,10);
+    const slice = out.slice(offset, offset + PAGE_SIZE);
+    return {items: slice, hasMore: out.length > offset + PAGE_SIZE && fetchLimit < 200};
   }
-  return j.results.slice(0,10).map(x => ({t:ent==='song'?x.trackName:x.collectionName,s:x.artistName,img:big(x.artworkUrl100)}));
+  const slice = j.results.slice(offset, offset + PAGE_SIZE).map(x => ({t:ent==='song'?x.trackName:x.collectionName,s:x.artistName,img:big(x.artworkUrl100)}));
+  return {items: slice, hasMore: j.results.length >= fetchLimit && fetchLimit < 200};
 }
 
 // ---------- UI ----------
@@ -181,20 +222,42 @@ function render(){
   });
 }
 
-let cur=0, curType='album', timer;
+let cur=0, curType='album', timer, customDataUrl='';
+let searchState = {q:'', offset:0, hasMore:false, loading:false, seq:0};
+
+function setPreview(src, msg){
+  const im=$('cimg'), nt=$('cnote');
+  if(src){ im.src=src; im.style.display='block'; nt.textContent=msg||'Обложка готова'; }
+  else { im.removeAttribute('src'); im.style.display='none'; nt.textContent=msg||'Превью обложки появится здесь'; }
+}
 function openM(i){
   cur=i; curType=CELLS[i][1];
   $('mt').textContent = CELLS[i][0];
   $('q').value=''; $('res').textContent='';
-  drawTabs(); $('m').classList.add('on'); $('q').focus();
-  if(state.src==='spotify' && !spToken()) needLogin();
+  searchState = {q:'', offset:0, hasMore:false, loading:false, seq:searchState.seq+1};
+  const existing = state.cells[i];
+  $('ct').value = existing ? existing.t : '';
+  $('cs').value = existing ? existing.s : '';
+  $('curl').value = (existing && existing.img && !existing.img.startsWith('data:')) ? existing.img : '';
+  $('cfile').value = '';
+  customDataUrl = (existing && existing.img && existing.img.startsWith('data:')) ? existing.img : '';
+  setPreview(existing ? existing.img : '', existing && existing.img ? 'Текущая обложка' : '');
+  drawTabs();
+  $('m').classList.add('on');
+  $('q').focus();
 }
 function drawTabs(){
   const t = $('tabs'); t.textContent='';
   for(const k in TYPES){
     const b = document.createElement('button'); b.textContent=TYPES[k]; if(k===curType) b.className='on';
-    b.onclick = () => { curType=k; drawTabs(); run(); }; t.append(b);
+    b.onclick = () => { curType=k; drawTabs(); }; t.append(b);
   }
+  const isCustom = curType==='custom';
+  $('q').style.display = isCustom ? 'none' : 'block';
+  $('res').style.display = isCustom ? 'none' : 'block';
+  $('custom').classList.toggle('on', isCustom);
+  if(isCustom) $('ct').focus();
+  else { $('q').focus(); if(state.src==='spotify' && !spToken()) needLogin(); else run(true); }
 }
 function note(txt){ const d=document.createElement('div'); d.className='note'; d.textContent=txt; return d; }
 function needLogin(){
@@ -202,15 +265,65 @@ function needLogin(){
   r.append(note('Для поиска по Spotify нужно войти в аккаунт (почта должна быть добавлена автором в белый список).'));
   const b=document.createElement('button'); b.className='main'; b.textContent='Войти через Spotify'; b.onclick=spLogin; r.append(b);
 }
-async function run(){
-  const q = $('q').value.trim(); const r = $('res');
-  if(q.length<2){ r.textContent=''; return; }
-  r.textContent=''; r.append(note('Ищу…'));
-  try{
-    const list = await (state.src==='spotify' ? spSearch(q,curType) : state.src==='deezer' ? dzSearch(q,curType) : itSearch(q,curType));
+function show403(){
+  const r = $('res');
+  const box = document.createElement('div');
+  box.className = 'errbox';
+  const b = document.createElement('b');
+  b.textContent = 'Spotify вернул ошибку 403 (нет доступа)';
+  const p = document.createElement('span');
+  p.textContent = 'Перезагрузи страницу или очисти её кэш (Ctrl+Shift+R) и войди в Spotify заново — в большинстве случаев это сразу помогает. Если ошибка остаётся, проверь VPN/прокси или попроси автора добавить твой email в белый список.';
+  const act = document.createElement('div');
+  act.className = 'act';
+  const rel = document.createElement('button');
+  rel.className = 'main';
+  rel.textContent = 'Перезагрузить страницу';
+  rel.onclick = () => location.reload();
+  const reauth = document.createElement('button');
+  reauth.textContent = 'Войти в Spotify заново';
+  reauth.onclick = spLogin;
+  act.append(rel, reauth);
+  box.append(b, p, act);
+  r.append(box);
+}
+
+async function run(reset = true){
+  if(curType==='custom') return;
+  const q = $('q').value.trim();
+  const r = $('res');
+  if(q.length < 2){
+    searchState = {q:'', offset:0, hasMore:false, loading:false, seq:searchState.seq+1};
     r.textContent='';
-    if(!list.length) return r.append(note('Ничего не найдено. Попробуй другое название.'));
-    list.forEach(it=>{
+    return;
+  }
+  if(reset){
+    searchState = {q, offset:0, hasMore:false, loading:true, seq:searchState.seq+1};
+    r.textContent='';
+    r.scrollTop = 0;
+  } else {
+    if(searchState.loading || !searchState.hasMore) return;
+    searchState.loading = true;
+  }
+  const mySeq = searchState.seq;
+  const oldMore = r.querySelector('.more');
+  if(oldMore) oldMore.remove();
+  const loader = note(reset ? 'Ищу…' : 'Подгружаю ещё…');
+  r.append(loader);
+
+  try{
+    const fn = state.src==='spotify' ? spSearch : state.src==='deezer' ? dzSearch : itSearch;
+    const {items, hasMore} = await fn(q, curType, searchState.offset);
+    if(mySeq !== searchState.seq) return;
+    loader.remove();
+    searchState.loading = false;
+    searchState.offset += items.length;
+    searchState.hasMore = hasMore;
+
+    if(reset && !items.length){
+      return r.append(note('Ничего не найдено. Попробуй другое название или вкладку «Своя обложка».'));
+    }
+
+    items.forEach(it=>{
       const b=document.createElement('button'); b.className='r';
       const im = it.img ? Object.assign(document.createElement('img'),{src:it.img,alt:''}) : document.createElement('i');
       const d=document.createElement('div'); d.textContent=it.t;
@@ -219,9 +332,70 @@ async function run(){
       b.onclick=()=>{ state.cells[cur]=it; persist(); render(); $('m').classList.remove('on'); };
       r.append(b);
     });
-  }catch(e){ if(e.login) needLogin(); else { r.textContent=''; r.append(note(e.msg||'Не удалось выполнить поиск. Проверь интернет.')); } }
+
+    if(hasMore){
+      const moreBtn = document.createElement('button');
+      moreBtn.className = 'more';
+      moreBtn.textContent = 'Загрузить ещё…';
+      moreBtn.onclick = () => run(false);
+      r.append(moreBtn);
+    } else if(!reset){
+      r.append(note('Больше результатов нет'));
+    }
+  }catch(e){
+    if(mySeq !== searchState.seq) return;
+    loader.remove();
+    searchState.loading = false;
+    if(e.login) needLogin();
+    else if(e.code403) show403();
+    else r.append(note(e.msg||'Не удалось выполнить поиск. Проверь интернет.'));
+  }
 }
-$('q').oninput = () => { clearTimeout(timer); timer=setTimeout(run,350); };
+
+$('res').onscroll = () => {
+  const r = $('res');
+  if(r.scrollTop + r.clientHeight >= r.scrollHeight - 80){
+    run(false);
+  }
+};
+
+// ---------- Своя обложка ----------
+$('curl').oninput = e => {
+  const u = e.target.value.trim();
+  if(u){ customDataUrl=''; $('cfile').value=''; setPreview(u, 'Загружено по ссылке'); }
+  else setPreview('', '');
+};
+$('cfile').onchange = e => {
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const im = new Image();
+    im.onload = () => {
+      const S = 450, cv = document.createElement('canvas');
+      cv.width = S; cv.height = S;
+      const ctx = cv.getContext('2d');
+      const side = Math.min(im.width, im.height);
+      const sx = (im.width - side) / 2, sy = (im.height - side) / 2;
+      ctx.drawImage(im, sx, sy, side, side, 0, 0, S, S);
+      customDataUrl = cv.toDataURL('image/jpeg', 0.85);
+      $('curl').value = '';
+      setPreview(customDataUrl, 'Файл сжат и готов');
+    };
+    im.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+};
+$('csave').onclick = () => {
+  const t = $('ct').value.trim();
+  if(!t){ alert('Впиши название трека, альбома или исполнителя.'); $('ct').focus(); return; }
+  const s = $('cs').value.trim();
+  const img = customDataUrl || $('curl').value.trim();
+  state.cells[cur] = {t, s, img};
+  persist(); render(); $('m').classList.remove('on');
+};
+
+$('q').oninput = () => { clearTimeout(timer); timer=setTimeout(()=>run(true), 350); };
 $('cls').onclick = () => $('m').classList.remove('on');
 $('m').onclick = e => { if(e.target===$('m')) $('m').classList.remove('on'); };
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') $('m').classList.remove('on'); });
@@ -229,12 +403,23 @@ $('clr').onclick = () => { state.cells[cur]=null; persist(); render(); $('m').cl
 $('title').oninput = e => { state.title=e.target.value; persist(); };
 $('src').onchange = e => {
   if(e.target.value==='spotify' && !SPOTIFY_CLIENT_ID){ alert('Не задан SPOTIFY_CLIENT_ID в index.html.'); e.target.value='deezer'; return; }
-  state.src=e.target.value; persist();
+  state.src=e.target.value;
+  if($('m').classList.contains('on') && curType!=='custom'){
+    if(state.src==='spotify' && !spToken()) needLogin();
+    else run(true);
+  }
 };
 $('reset').onclick = () => { if(confirm('Очистить все 25 ячеек?')){ state.cells=Array(25).fill(null); persist(); render(); } };
 
 // ---------- PNG ----------
-const loadImg = url => new Promise(res => { if(!url) return res(null); const im=new Image(); im.crossOrigin='anonymous'; im.onload=()=>res(im); im.onerror=()=>res(null); im.src=url; });
+const loadImg = url => new Promise(res => {
+  if(!url) return res(null);
+  const im=new Image();
+  if(!url.startsWith('data:')) im.crossOrigin='anonymous';
+  im.onload=()=>res(im);
+  im.onerror=()=>res(null);
+  im.src=url;
+});
 function wrap(ctx,text,maxW,maxLines){
   const words=text.split(/\s+/), lines=[]; let line='';
   for(const w of words){ const t=line?line+' '+w:w; if(ctx.measureText(t).width>maxW && line){ lines.push(line); line=w; } else line=t; }
